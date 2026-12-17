@@ -13,7 +13,8 @@ RUN set -eux ; \
     subversion \
     tini \
     unzip \
-    zip
+    zip \
+    zstd
 
 RUN printf "# composer php cli ini settings\n\
 date.timezone=UTC\n\
@@ -80,6 +81,11 @@ RUN set -eux ; \
     --version=${COMPOSER_VERSION} \
   ; \
   composer --ansi --version --no-interaction ; \
+  # copy the bundled zstd-extract binary out of the phar, so tar.zst archives can be extracted on a read-only filesystem
+  # (only bundled for these architectures, the others fall back to the zstd command)
+  case "$(uname -m)" in \
+    x86_64|aarch64) composer export-zstd-binary --no-interaction ;; \
+  esac ; \
   rm -f /tmp/installer.php ; \
   find /tmp -type d -exec chmod -v 1777 {} +
 
@@ -94,6 +100,8 @@ CMD ["composer"]
 FROM scratch AS standalone-binary
 
 COPY --from=binary-with-runtime /usr/bin/composer /composer
+# matches nothing on architectures without a bundled zstd-extract binary
+COPY --from=binary-with-runtime /usr/bin/zstd-extract-* /
 
 # This is defined as last target to be backward compatible with build without explicit --target option
 FROM binary-with-runtime AS default
