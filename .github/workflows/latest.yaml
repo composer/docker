@@ -192,6 +192,37 @@ jobs:
           platforms: ${{ matrix.platform }}
           outputs: type=image,"name=${{ env.DOCKERHUB_SLUG }},${{ env.ECR_SLUG }},${{ env.GHCR_SLUG }}",push-by-digest=true,name-canonical=true,push=${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
 
+      # the zstd-extract binary is only bundled for these platforms, the others fall back to the zstd command
+      - name: Load full image for testing
+        if: matrix.platform == 'linux/amd64' || matrix.platform == 'linux/arm64/v8'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.DIRECTORY }}
+          target: binary-with-runtime
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: composer-test
+
+      - name: Export binary-only image for testing
+        if: matrix.platform == 'linux/amd64' || matrix.platform == 'linux/arm64/v8'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.DIRECTORY }}
+          target: standalone-binary
+          platforms: ${{ matrix.platform }}
+          outputs: type=local,dest=/tmp/standalone-binary
+
+      - name: Test zstd-extract binary on a read-only filesystem
+        if: matrix.platform == 'linux/amd64' || matrix.platform == 'linux/arm64/v8'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          ls -l /tmp/standalone-binary/composer /tmp/standalone-binary/zstd-extract-linux-*
+          # diagnose exits non-zero on unrelated warnings, e.g. the unwritable /tmp
+          output="$(docker run --rm --read-only --platform "$PLATFORM" composer-test composer diagnose 2>&1 || true)"
+          echo "$output"
+          grep -Fx 'zstd: using the zstd-extract binary' <<< "$output"
+
       - name: Export digests
         env:
           DIGEST_FULL: ${{ steps.build-full.outputs.digest }}
